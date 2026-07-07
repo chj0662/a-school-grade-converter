@@ -1,10 +1,23 @@
 import streamlit as st
 import matplotlib.pyplot as plt
+import matplotlib.font_manager as fm
+import urllib.request
 
 # [설정] 페이지 제목 및 모바일 브라우저 최적화
 st.set_page_config(page_title="내신 등급 변환기", page_icon="📊", layout="centered")
 
-# [초기화] 학년별 평균 데이터를 저장할 세션 상태 유지 (새로고침되어도 그래프 데이터 유지)
+# 🌟 [한글 폰트 설정] 리눅스 서버 환경에서 한글 깨짐을 방지하기 위해 나눔고딕을 다운로드합니다.
+@st.cache_data
+def load_font():
+    font_url = "https://github.com/google/fonts/raw/main/ofl/nanumgothic/NanumGothic-Regular.ttf"
+    font_path = "NanumGothic.ttf"
+    urllib.request.urlretrieve(font_url, font_path)
+    return font_path
+
+font_path = load_font()
+font_prop = fm.FontProperties(fname=font_path)
+
+# [초기화] 학년별 평균 데이터를 저장할 세션 상태 유지
 if "avg_by_grade" not in st.session_state:
     st.session_state.avg_by_grade = {1: [], 2: [], 3: []}
 
@@ -38,11 +51,11 @@ st.title("📊 내신 등급 변환기")
 st.caption("아이폰 홈 화면에서 앱처럼 쓸 수 있는 웹 버전입니다.")
 st.markdown("---")
 
-# 학년 선택 (0: 1학년, 1: 2학년, 2: 3학년 구조 유지)
+# 학년 선택
 rv_selection = st.radio("학년 선택", ["1학년", "2학년", "3학년"], horizontal=True)
 current_grade = int(rv_selection[0])  # "1", "2", "3" 숫자 추출
 
-# 전체 학생 수 입력 (기존 total_common)
+# 전체 학생 수 입력
 total_common = st.number_input("전체 학생 수 (명)", min_value=0, value=200, step=1)
 
 # 과목 데이터 목록
@@ -52,7 +65,7 @@ ALL_SUBJECT_NAMES = [
 ]
 SPECIAL_SUBJECTS = {"사회", "물리", "지구", "생명과학", "화학", "세계사", "정치와법", "생활과윤리", "한국지리", "일본어", "중국어", "기술가정"}
 
-# 과목 선택 (스마트폰 터치 환경에 맞는 멀티셀렉터 구성)
+# 과목 선택
 selected_subjects = st.multiselect("산출할 과목을 모두 선택하세요", ALL_SUBJECT_NAMES, default=["수학", "국어", "영어"])
 
 st.markdown("---")
@@ -74,17 +87,15 @@ else:
         col1, col2 = st.columns(2)
         
         with col1:
-            # 기본값 0으로 설정하여 미입력 상태 감지
             rank = st.number_input(f"{subj} 등수", min_value=0, value=0, key=f"rank_{subj}", step=1)
         
-        # 특수 과목(선택 과목)인 경우 개별 총 인원수 입력창 생성
         if subj in SPECIAL_SUBJECTS:
             with col2:
                 total = st.number_input(f"{subj} 총 인원수", min_value=0, value=100, key=f"total_{subj}", step=1)
         else:
             total = total_common
 
-        # 개별 과목 입력 데이터 실시간 검증 (기존 messagebox 로직 고도화)
+        # 검증 로직 (기존 messagebox 대체)
         if rank == 0:
             st.caption(f"⚠️ {subj}의 등수를 입력해주세요.")
             is_input_valid = False
@@ -110,7 +121,6 @@ else:
     # ---------------------------------------------------------
     # 계산 및 결과 출력 + 그래프 (기존 page3 및 page4 구조)
     # ---------------------------------------------------------
-    # 모든 입력 검증이 통과되어야만 계산 버튼이 활성화되거나 정상 작동함
     if st.button("계산 및 그래프 보기 🚀", type="primary", use_container_width=True):
         if not is_input_valid:
             st.error("❌ 입력창에 오류가 있거나 누락된 항목이 있습니다. 다시 확인해주세요.")
@@ -132,13 +142,13 @@ else:
             avg = round((sum_grade / count), 2) if count > 0 else 0
             st.success(f"## 🎉 평균 등급: {avg:.2f}")
 
-            # 학년별 평균 리스트 업데이트 (기존 clear 후 append 로직 적용)
+            # 학년별 평균 업데이트
             st.session_state.avg_by_grade[current_grade].clear()
             st.session_state.avg_by_grade[current_grade].append(avg)
 
             st.markdown("---")
             
-            # 학년별 평균 등급 그래프 그리기 (기존 page4 구조)
+            # 📈 한글이 적용된 학년별 평균 등급 그래프 그리기
             st.markdown("### 📈 학년별 평균 등급 그래프")
             
             xs = []
@@ -146,21 +156,26 @@ else:
             for g in (1, 2, 3):
                 if len(st.session_state.avg_by_grade[g]) > 0:
                     xs.append(g)
-                    # 누적 데이터 평균 계산
                     xs_avg = sum(st.session_state.avg_by_grade[g]) / len(st.session_state.avg_by_grade[g])
                     ys.append(round(xs_avg, 2))
 
             if xs:
                 fig, ax = plt.subplots(figsize=(6, 4))
                 ax.plot(xs, ys, marker='o', linewidth=2, color='blue')
+                
                 ax.set_xticks([1, 2, 3])
-                ax.set_xticklabels(["1학년", "2학년", "3학년"])
-                ax.set_ylim(9, 1)  # 내신은 1등급이 그래프 상단에 와야 하므로 역순 정렬
-                ax.set_xlabel("Grade")
-                ax.set_ylabel("Average Grade")
+                # 🌟 다운로드받은 폰트를 적용하여 x축 한글 깨짐을 해결합니다.
+                ax.set_xticklabels(["1학년", "2학년", "3학년"], fontproperties=font_prop)
+                
+                ax.set_ylim(9, 1)  # 내신 역순 정렬
+                
+                # 🌟 X축, Y축 라벨에 폰트 속성 추가
+                ax.set_xlabel("학년", fontproperties=font_prop)
+                ax.set_ylabel("평균 등급", fontproperties=font_prop)
+                
+                ax.tick_params(axis='both', labelsize=10)
                 ax.grid(True, linestyle='--', alpha=0.6)
                 
-                # 웹 화면에 그래프 출력
                 st.pyplot(fig)
             else:
                 st.warning("그래프를 그릴 데이터가 없습니다.")
